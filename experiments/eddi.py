@@ -27,6 +27,7 @@ def main():
     dev, fn, Xtr, Xte, yte, n, D, K, B, qq, gm, m, full, Xe = run
 
     ztr = m.predict_full(Xtr)
+    synchronize(dev)
     t0 = time.time()
     Hd, Z = 256, 20
     class PVAE(nn.Module):

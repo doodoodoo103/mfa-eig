@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from sklearn.metrics import normalized_mutual_info_score as NMI
 from mfaeig.mfa import MFA, MFAState, LOG2PI, mfa_eig, run_mfa
-from experiments.protocol import dataset_args, start
+from experiments.protocol import dataset_args, start, synchronize
 
 
 def main():
@@ -114,11 +114,13 @@ def main():
 
     with torch.no_grad():
         t = time.time(); h, _ = run_mfa(m, Xe, B, "eig"); rec("eig", h, time.time() - t)            # A00
+    synchronize(dev)
     t = time.time()
     LAMS = (0.1, 1.0)
     cands = [fine_tune(lam) for lam in LAMS]
     li = int(np.argmax([c[0] for c in cands]))                # eta and checkpoint chosen together by validation fidelity
     vbest, itbest, mdc = cands[li]
+    synchronize(dev)
     res["ft_sec"] = time.time() - t
     res["dc_best_it"], res["dc_val"], res["dc_lam"] = itbest, vbest, LAMS[li]
     with torch.no_grad():

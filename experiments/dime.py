@@ -36,6 +36,7 @@ def main():
     nval = max(K, len(Xt) // 10)
     va, tr = Xv_idx[:nval], Xv_idx[nval:]                     # the 10% hold-out is not used for selection
     bs = min(256, len(tr))
+    synchronize(dev)
     t0 = time.time()
     opt = torch.optim.Adam(pred.parameters(), 1e-3)           # 1) predictor pre-training with random masks
     for ep in range(60):
@@ -69,6 +70,7 @@ def main():
                 mk = mk2
             opt.zero_grad(); (loss / H).backward(); opt.step()
 
+    synchronize(dev)
     t_train = time.time() - t0
     pred.eval(); val.eval()
     hp, hm = [], []

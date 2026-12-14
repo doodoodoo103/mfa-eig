@@ -15,7 +15,7 @@ import torch
 from sklearn.metrics import adjusted_rand_score as ARI, normalized_mutual_info_score as NMI
 from sklearn.mixture import GaussianMixture
 
-from experiments.protocol import dataset_args
+from experiments.protocol import dataset_args, synchronize
 from mfaeig.data import budget, load_split, n_factors
 from mfaeig.mfa import MFA, run_mfa
 
@@ -34,10 +34,12 @@ def main():
     common.seed_all(seed)
     Xtr, Xte, ytr, yte, (n, D), K = load_split(ds, seed)
     B = budget(D); qq = n_factors(len(Xtr), K)
+    synchronize(dev)
     t0 = time.time()
     gm = GaussianMixture(K, covariance_type="diag", n_init=3, reg_covar=1e-3, max_iter=300, random_state=seed).fit(Xtr)
     binary = np.array([len(np.unique(Xtr[:, j])) == 2 for j in range(D)]) if mix else None   # two distinct training values
     m = MFA(K, q=qq, dev=dev, binary=binary).fit(Xtr, gm.predict_proba(Xtr))
+    synchronize(dev)
     t_fit = time.time() - t0
     Xte_t = torch.tensor(Xte, device=dev)
     full = m.predict_full(Xte)

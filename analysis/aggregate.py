@@ -74,11 +74,14 @@ class Results:
     def experiment(self, folder, dataset, seed):
         return self.read(f"{folder}/{dataset}_q5_s{seed}.json")
 
+    def benchmark(self, dataset, seed):
+        folder = "bench_mix" if dataset in ("HeartCleveland", "Thyroid") else "bench"
+        return self.experiment(folder, dataset, seed)
+
     def method(self, method, dataset, seed, metric="fid"):
         folder, key = METHODS[method]
-        if folder == "bench" and dataset in ("HeartCleveland", "Thyroid"):
-            folder = "bench_mix"
-        return self.experiment(folder, dataset, seed).get("curves", {}).get(key, {}).get(metric)
+        row = self.benchmark(dataset, seed) if folder == "bench" else self.experiment(folder, dataset, seed)
+        return row.get("curves", {}).get(key, {}).get(metric)
 
     def tree(self, depth, delta, seed):
         return self.read(f"tree/L{depth}_d{delta:.1f}_s{seed}.json")
@@ -139,27 +142,39 @@ def table2(store):
     print("\nTable 2 — fidelity AUC (five seeds)")
     names = ("MFA-EIG", "Static EIG", "Diagonal-EIG order", "Adaptive random")
     methods = [method_value(store, name) for name in names]
-    print("Dataset | " + " | ".join(names) + " | W/T/L vs static")
+    print("Dataset | n | D | K | B | " + " | ".join(names) + " | W/T/L vs static")
     seeds = range(5)
     for dataset in T2:
+        metadata = next((row for row in (store.benchmark(dataset, s) for s in seeds) if row), {})
+        dimensions = [str(metadata.get(key, "NA")) for key in ("n", "D", "K", "B")]
         columns = [cell([method(dataset, s) for s in seeds], expected=5) for method in methods]
         pairs = [(methods[0](dataset, s), methods[1](dataset, s)) for s in seeds]
         dif = np.array([x - y for x, y in pairs if x is not None and y is not None])
         record = "/".join(map(str, wtl(dif))) if len(dif) else "NA"
-        print(" | ".join((dataset, *columns, record)))
+        print(" | ".join((dataset, *dimensions, *columns, record)))
     for datasets in (T2, tuple(d for d in T3 if d not in ("ALLAML", "Prostate_GE"))):
         for idx in (1, 2):
             print(f"{len(datasets)} datasets, MFA-EIG vs {names[idx]} — "
                   + compare(methods[0], methods[idx], datasets, seeds))
-    for ds in ("Paul15nolib", "Thyroid"):
-        by_method = []
-        for _, key in map(METHODS.get, names[:2]):
-            values = [auc(store.experiment("bench", ds, s).get("curves", {}).get(key, {}).get("fid"))
-                      for s in seeds]
-            by_method.append(values)
-        pairs = np.array([x - y for x, y in zip(*by_method) if x is not None and y is not None])
-        print(f"{ds} (Gaussian) — MFA-EIG {cell(by_method[0], expected=5)}, "
-              f"static {cell(by_method[1], expected=5)}, W/T/L {wtl(pairs)}")
+
+    def gaussian(method, dataset, seed):
+        _, key = METHODS[method]
+        curves = store.experiment("bench", dataset, seed).get("curves", {})
+        return auc(curves.get(key, {}).get("fid"))
+
+    mfa = [gaussian("MFA-EIG", "Paul15nolib", s) for s in seeds]
+    static = [gaussian("Static EIG", "Paul15nolib", s) for s in seeds]
+    paired = np.array([a - b for a, b in zip(mfa, static) if a is not None and b is not None])
+    record = "/".join(map(str, wtl(paired))) if len(paired) else "NA"
+    print(f"Paul15nolib — MFA-EIG {cell(mfa, expected=5)}, "
+          f"static EIG {cell(static, expected=5)}, W/T/L {record}")
+    mixed = [methods[0]("Thyroid", s) for s in seeds]
+    continuous = [gaussian("MFA-EIG", "Thyroid", s) for s in seeds]
+    gaussian_static = [gaussian("Static EIG", "Thyroid", s) for s in seeds]
+    paired = [a - b for a, b in zip(mixed, continuous) if a is not None and b is not None]
+    print(f"Thyroid MFA-EIG — mixed {cell(mixed, expected=5)}, "
+          f"all-Gaussian {cell(continuous, expected=5)}, paired difference {cell(paired, expected=5)}, "
+          f"all-Gaussian static EIG {cell(gaussian_static, expected=5)}")
 
 
 def table3(store):
@@ -278,12 +293,14 @@ def mc_analysis(store):
     for S in MC_SAMPLES:
         key = f"deig{S}"
         ratios = []
+        eig_means, decision_means = [], []
         print(f"S={S} | EIG AUC | Decision AUC | Time ratio | First feature | First 10 exact | First 10 positions")
         for ds in CONTINUOUS:
             eig = [get(ds, s, "eig") for s in seeds]
             decision = [get(ds, s, key) for s in seeds]
             pairs = [(a["sec"], b["sec"]) for a, b in zip(eig, decision) if "sec" in a and "sec" in b]
-            ratio = mean(b for _, b in pairs) / mean(a for a, _ in pairs) if pairs else None
+            baseline_sec = mean(a for a, _ in pairs)
+            ratio = mean(b for _, b in pairs) / baseline_sec if baseline_sec else None
             if ratio is not None:
                 ratios.append(ratio)
             first, exact, positions = [], [], []
@@ -294,9 +311,14 @@ def mc_analysis(store):
                     identical = np.asarray(a["order10"]) == b["order10"]
                     exact.append(identical.all(1).mean())
                     positions.append(identical.mean())
-            print(" | ".join((ds, cell([auc(x.get("fid")) for x in eig], expected=5),
-                              cell([auc(x.get("fid")) for x in decision], expected=5),
+            eig_values = [auc(x.get("fid")) for x in eig]
+            decision_values = [auc(x.get("fid")) for x in decision]
+            eig_means.append(mean(eig_values))
+            decision_means.append(mean(decision_values))
+            print(" | ".join((ds, cell(eig_values, expected=5), cell(decision_values, expected=5),
                               fmt(ratio), fmt(mean(first)), fmt(mean(exact)), fmt(mean(positions)))))
+        print(f"Mean AUC across datasets — EIG {cell(eig_means, expected=len(CONTINUOUS))}, "
+              f"decision EIG {cell(decision_means, expected=len(CONTINUOUS))}")
         print("EIG vs decision EIG — " + compare(lambda d, s: auc(get(d, s, "eig").get("fid")),
               lambda d, s: auc(get(d, s, key).get("fid")), CONTINUOUS, seeds))
         print(f"Median time ratio {fmt(np.median(ratios) if ratios else None)}")
@@ -319,8 +341,8 @@ def synthetic(store):
             print(f"L={depth}, Δ={delta}")
             for name in ("adaptive_eig", "static_eig", "tree_search"):
                 scores = [r["curves"][name] for r in rows if name in r.get("curves", {})]
-                print(f"  {name} at L / 2L: {cell([c[depth-1] for c in scores])} / "
-                      f"{cell([c[2*depth-1] for c in scores])}")
+                print(f"  {name} at L / 2L: {cell([c[depth-1] for c in scores], expected=3)} / "
+                      f"{cell([c[2*depth-1] for c in scores], expected=3)}")
             for key in ("leaf_rule_acc", "adaptive_bound_acc", "full_acc", "greedy_first_root"):
                 print(f"  {key} {cell([r.get(key) for r in rows], expected=3)}")
             depth_values = [r["greedy_first_depth"] for r in rows if "greedy_first_depth" in r]

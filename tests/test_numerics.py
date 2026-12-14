@@ -96,6 +96,22 @@ class NumericalTests(unittest.TestCase):
                 expected = trapezoid((np.exp(lp[n, :, None] + density) * (density - mixture)).sum(0), x)
                 self.assertAlmostEqual(float(out[n, j]), expected, delta=1e-3)
 
+    def test_mixed_mfa_bernoulli_gain_and_posterior(self):
+        mfa = model(K=2, D=2, q=1)
+        mfa.bmask = torch.tensor([False, True])
+        mfa.Lam[:, 1] = 0
+        mfa.psi[:, 1] = 1
+        mfa.Dc = 1
+        mfa.pb[:, 1] = torch.tensor([.8, .2])
+        mfa.logw.fill_(-math.log(2))
+        mfa.lo, mfa.mid, mfa.hi = torch.tensor([-1.]), torch.tensor([0.]), torch.tensor([1.])
+        state = MFAState(mfa, torch.tensor([[0., 1.], [0., -1.]]))
+        gain = math.log(2) + .8 * math.log(.8) + .2 * math.log(.2)
+        torch.testing.assert_close(mfa_eig(state)[:, 1], torch.full((2,), gain), atol=1e-6, rtol=0)
+        state.observe(torch.tensor([1, 1]))
+        torch.testing.assert_close(state.logpost().exp(), torch.tensor([[.8, .2], [.2, .8]]),
+                                   atol=1e-6, rtol=0)
+
     def test_full_covariance_matches_mfa(self):
         mfa = model()
         g = FullGMM(mfa.K, 0, "cpu")

@@ -58,7 +58,7 @@ def digest(path):
     return h.hexdigest()
 
 
-def download(path, urls):
+def download(path, urls, expected=None):
     errors = []
     for url in urls:
         temp = None
@@ -69,6 +69,10 @@ def download(path, urls):
                 with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
                     temp = Path(stream.name)
                     shutil.copyfileobj(response, stream)
+            if expected is not None:
+                actual = digest(temp)
+                if actual != expected:
+                    raise ValueError(f"expected SHA-256 {expected}, found {actual}")
             temp.replace(path)
             return
         except (URLError, OSError, ValueError) as exc:
@@ -81,13 +85,13 @@ def download(path, urls):
 
 def raw_file(raw, name, urls, offline, strict):
     path = raw / name
+    expected = CHECKSUMS.get(name)
     if not path.is_file():
         if offline:
             raise FileNotFoundError(path)
-        download(path, urls)
+        download(path, urls, expected=expected if strict else None)
     actual = digest(path)
     print(f"SHA-256 {actual}  {path.name}", flush=True)
-    expected = CHECKSUMS.get(name)
     if expected is not None and actual != expected:
         message = f"{name}: expected SHA-256 {expected}, found {actual}"
         if strict:
@@ -195,9 +199,11 @@ def prepare(dataset, raw, processed, scenes, offline, strict):
         X, y = scenes[dataset]
     else:
         X, y = read_tabular(dataset, raw, offline, strict)
-    X = X[:, np.std(X, axis=0, dtype=np.float64) > 1e-8].astype(np.float32)
     if not np.isfinite(X).all():
         raise ValueError(f"{dataset}: non-finite features")
+    X = X[:, np.std(X, axis=0, dtype=np.float64) > 1e-8].astype(np.float32)
+    if not np.isfinite(X).all():
+        raise ValueError(f"{dataset}: features exceed the float32 range")
     classes, y = np.unique(y, return_inverse=True)
     actual = (*X.shape, len(classes))
     if actual != EXPECTED[dataset]:

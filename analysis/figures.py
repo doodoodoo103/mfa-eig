@@ -22,7 +22,7 @@ FIG1_METHODS = B90_METHODS[:2] + ("Matched-diagonal order",) + B90_METHODS[2:]
 FIG1_STYLES = (
     ("#666666", "--"), ("#8f561a", ":"), ("#c68139", "-."),
     ("#644b9f", "--"), ("#b23a73", ":"), ("#207b67", "--"),
-    ("#478b9c", "-."), ("#244db3", "-"), ("#ab251d", "-"),
+    ("#478b9c", "-."), ("#244db3", "-"), ("#ab251d", "--"),
 )
 DATASET_NAMES = {
     "IndianPines": "Indian Pines", "PaviaU": "Pavia University",
@@ -77,7 +77,7 @@ def tree(store, directory):
             rows = [row for row in rows if row]
             B = rows[0]["D"] if rows else 2 * (2**depth - 1)
             steps = np.arange(1, B + 1)
-            ax.plot(steps, np.minimum(1, .5 + steps / (2**depth)),
+            ax.plot(steps, .5 + steps / (2**depth),
                     color="#555555", linestyle=":", linewidth=1.1)
             for key, _, color, style in methods:
                 values = [row["curves"][key] for row in rows if key in row["curves"]]

@@ -7,12 +7,44 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from mfaeig import common
+from hashlib import sha256
 import json
+import os
 import time
 import numpy as np
 import torch
 from mfaeig.mfa import MFAState, mfa_eig
 from experiments.protocol import dataset_args, start
+
+
+SAMPLE_COUNTS = (64, 128, 256, 512)
+
+
+def checkpoint_signature(dataset, seed, B, Xte, full, model):
+    configuration = (dataset, seed, B, int(os.environ.get("AFA_GHQ", "10")))
+    digest = sha256(repr(configuration).encode("utf-8"))
+    parameters = (tensor.detach().cpu().numpy()
+                  for tensor in (model.mu, model.Lam, model.psi, model.logw))
+    for array in (Xte, full, *parameters):
+        digest.update(repr((array.shape, array.dtype.str)).encode("ascii"))
+        digest.update(np.ascontiguousarray(array))
+    return digest.hexdigest()
+
+
+def resume_policies(path, signature):
+    try:
+        with path.open(encoding="utf-8") as stream:
+            checkpoint = json.load(stream)
+    except FileNotFoundError:
+        return {}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        print(f"Ignoring unreadable MC checkpoint {path}", file=sys.stderr)
+        return {}
+    if (not isinstance(checkpoint, dict) or checkpoint.get("signature") != signature
+            or not isinstance(checkpoint.get("runs"), dict)):
+        print(f"Ignoring MC checkpoint with different inputs or format: {path}", file=sys.stderr)
+        return {}
+    return checkpoint["runs"]
 
 
 def main():
@@ -56,23 +88,27 @@ def main():
 
 
     def rec(name, H, order, t):
+        quartiles = [H[grp == q] for q in range(4)]
         res["runs"][name] = dict(fid=H.mean(0).tolist(), sample_auc=H.mean(1).tolist(), sec=t,
-                                 fid_by_q=[H[grp == q].mean(0).tolist() for q in range(4)],
+                                 fid_by_q=[hits.mean(0).tolist() if len(hits) else None for hits in quartiles],
                                  first=order[:, 0].tolist(), order10=order[:, :min(B, 10)].tolist())
 
 
     partial = Path(fn + ".partial")
-    if partial.exists():
-        with partial.open(encoding="utf-8") as stream:
-            res["runs"].update(json.load(stream)["runs"])
+    signature = checkpoint_signature(ds, seed, B, Xte, full, m)
+    res["runs"].update(resume_policies(partial, signature))
+
+    def checkpoint():
+        common.save_json(dict(signature=signature, runs=res["runs"]), str(partial))
+
     if "eig" not in res["runs"]:
         t = time.time(); H, o = run("eig"); rec("eig", H, o, time.time() - t)
-        common.save_json(res, str(partial))
-    for S in (64, 128, 256, 512):
+        checkpoint()
+    for S in SAMPLE_COUNTS:
         if f"deig{S}" in res["runs"]:
             continue
         t = time.time(); H, o = run("deig", S, chunk=max(4, 4096 // S)); rec(f"deig{S}", H, o, time.time() - t)
-        common.save_json(res, str(partial))                 # allows restarting a long run
+        checkpoint()
     common.save_json(res, fn)
 
     partial.unlink(missing_ok=True)

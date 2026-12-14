@@ -44,7 +44,8 @@ The hyperspectral downloader tries the EHU URLs before the Danaroth mirror on
 Hugging Face. Both Indian Pines raw files downloaded from that mirror matched
 the supplied SHA-256 hashes, as did the Isolet, TOX_171, and Paul15 source
 downloads. Use `--strict-checksums` to require a match for every raw file with
-a supplied hash.
+a supplied hash. The full runner enables this check before any experiment and
+stops if preparation fails.
 
 The Paul15 script writes separate files for the five prescribed train/test
 splits. Gene selection uses training cells only. The normalized variant assumes
@@ -74,7 +75,8 @@ Paul15 fine-tuning took about 1.5 hours per seed on its GPU.
 Each experiment skips an existing final JSON result. Real-data results use
 `results/<experiment>/<DATASET>_q5_s<SEED>.json`, with `bench_mix`,
 `gdfs_full`, and `dime_full` used for their corresponding runs. The
-decision-target experiment resumes from its partial file at policy boundaries.
+decision-target experiment resumes from its partial file at policy boundaries
+when the fitted model, test input, and quadrature order match.
 The benchmark keeps the reference GPU memory cap on the paper's hardware and
 allows more of a smaller GPU's memory for the same acquisition batches. If the
 full-covariance comparison runs out of GPU memory, it retries both policies
@@ -105,10 +107,10 @@ original release.
 
 | Analysis | Original script |
 | --- | --- |
-| Fine-tuning loss ablation | `C_dc/afa_dev2.py`, `C_dc/run_dcabl.sh` |
+| Fine-tuning loss ablation | `C_dc/afa_dev2.py` with `AFA_DC_LAMS=0` or `AFA_DC_MASK=traj/random`, run by `C_dc/run_dcabl.sh` |
 | CUBE acquisition orders | `F_order/afa_order.py`, `F_order/ord_an.py` |
 | Redundancy on real data | `B6_theory/afa_kappa.py` |
-| Incomplete training data | `B3_model_ext/afa_missing.py` |
+| Incomplete training data | `MFA.fit_missing` in `B3_model_ext/afa_missing.py` |
 | Unknown number of clusters | `D_dp/afa_dp.py`, `D_dp/run_dp*.sh` |
 | Feature costs | `B4_cost/afa_cost.py` |
-| Sensitivity to quadrature order and factor count | `B1_benchmark/afa_bench.py`, `B7_AMS_decision/run_sens.sh` |
+| Sensitivity to quadrature order and factor count | `B1_benchmark/afa_bench.py` with `q` in `{1, 3, 10}` and `AFA_GHQ` in `{5, 20}`, and `B7_AMS_decision/run_sens.sh` |
