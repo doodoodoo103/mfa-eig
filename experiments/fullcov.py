@@ -55,6 +55,21 @@ def measure_orders(model, X, B, chunk, state=None):
     return hist, order, step_ms, peak_mb
 
 
+def compare_orders(full_model, mfa, X, B, chunk):
+    while True:
+        try:
+            full = measure_orders(
+                full_model, X, B, chunk, state=lambda model, batch: FullState(model, batch, B),
+            )
+            matched = measure_orders(mfa, X, B, chunk)
+            return full, matched, chunk
+        except torch.cuda.OutOfMemoryError:
+            if chunk == 1 or X.device.type != "cuda":
+                raise
+        torch.cuda.empty_cache()
+        chunk = max(1, chunk // 2)
+
+
 def main():
     args = dataset_args(__doc__)
     run = start("fullcov", args.dataset, args.seed)
@@ -71,10 +86,9 @@ def main():
     own_full = g.predict_full(Xte)
     g.finalize()
     chunk = int(max(1, min(1024, 1.5e9 // (K * B * D * 4))))
-    h_own, order, step_ms_full, peak_mb_full = measure_orders(
-        g, Xe, B, chunk, state=lambda model, X: FullState(model, X, B),
-    )
-    h_mfa, order_mfa, step_ms_mfa, peak_mb_mfa = measure_orders(m, Xe, B, chunk)
+    full_orders, mfa_orders, chunk = compare_orders(g, m, Xe, B, chunk)
+    h_own, order, step_ms_full, peak_mb_full = full_orders
+    h_mfa, order_mfa, step_ms_mfa, peak_mb_mfa = mfa_orders
     res = result(run, args.dataset, args.seed)
     res.update(
         lam_val=scores, lam_errors=errors, lam=lam, fit_sec_full=fit_sec_full,

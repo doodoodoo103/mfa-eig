@@ -75,6 +75,10 @@ Each experiment skips an existing final JSON result. Real-data results use
 `results/<experiment>/<DATASET>_q5_s<SEED>.json`, with `bench_mix`,
 `gdfs_full`, and `dime_full` used for their corresponding runs. The
 decision-target experiment resumes from its partial file at policy boundaries.
+The benchmark keeps the reference GPU memory cap on the paper's hardware and
+allows more of a smaller GPU's memory for the same acquisition batches. If the
+full-covariance comparison runs out of GPU memory, it retries both policies
+with the same smaller batch size and records the size it used.
 
 Each dataset is split 70/30 with stratification and standardized using training
 statistics. Real labels set the number of clusters, stratify the split, and

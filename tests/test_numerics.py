@@ -1,7 +1,9 @@
 """Numerical checks for sequential inference, acquisition, and reporting."""
 
 import math
+from types import SimpleNamespace
 import unittest
+from unittest.mock import call, patch
 
 from mfaeig import common
 import numpy as np
@@ -11,6 +13,7 @@ from scipy.stats import norm
 import torch
 
 from analysis.aggregate import b90, wil, wtl
+from experiments.fullcov import compare_orders
 from experiments.tree import make as make_tree
 from mfaeig.acquire import eig_orders, replay, tree_orders
 from mfaeig.diag import DiagGMM, posterior_from_mask
@@ -114,6 +117,26 @@ class NumericalTests(unittest.TestCase):
             torch.testing.assert_close(means[sample, :, valid], expected_mean[:, valid], atol=1e-5, rtol=0)
             torch.testing.assert_close(variances[sample, :, valid], expected_var[:, valid], atol=1e-5, rtol=0)
             torch.testing.assert_close(full_state.lj[sample], lj, atol=1e-5, rtol=0)
+
+    def test_full_covariance_retries_both_methods_at_the_same_batch_size(self):
+        X = SimpleNamespace(device=torch.device("cuda"))
+        full_model, mfa = object(), object()
+        batches = []
+
+        def measure(model, data, budget, chunk, state=None):
+            batches.append((model, chunk))
+            if model is mfa and chunk == 8:
+                raise torch.cuda.OutOfMemoryError("fixture")
+            return model, data, budget, chunk
+
+        with (
+            patch("experiments.fullcov.measure_orders", side_effect=measure),
+            patch("torch.cuda.empty_cache") as empty_cache,
+        ):
+            full, matched, chunk = compare_orders(full_model, mfa, X, 3, 8)
+        self.assertEqual(batches, [(full_model, 8), (mfa, 8), (full_model, 4), (mfa, 4)])
+        self.assertEqual(empty_cache.call_args_list, [call()])
+        self.assertEqual((full[-1], matched[-1], chunk), (4, 4, 4))
 
     def test_matched_diagonal(self):
         mfa = model()

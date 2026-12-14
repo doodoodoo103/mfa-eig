@@ -26,7 +26,11 @@ def main():
     fn = f"{common.ROOT}/results/bench{'_mix' if mix else ''}/{ds}_q5_s{seed}.json"
     if os.path.exists(fn):
         return
-    dev = common.setup(frac=0.12)
+    fraction = 0.12
+    if torch.cuda.is_available():
+        total_memory = torch.cuda.get_device_properties(0).total_memory
+        fraction = max(fraction, min(0.75, 3.5 * 2**30 / total_memory))
+    dev = common.setup(frac=fraction)
     common.seed_all(seed)
     Xtr, Xte, ytr, yte, (n, D), K = load_split(ds, seed)
     B = budget(D); qq = n_factors(len(Xtr), K)
