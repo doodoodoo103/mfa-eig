@@ -1,0 +1,6 @@
+numpy<2
+scipy
+scikit-learn
+torch==2.2.*
+h5py
+matplotlib
